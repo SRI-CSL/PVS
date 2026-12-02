@@ -33,10 +33,10 @@
 
 (defvar *expand-term* nil) ;; t when a term should be fully expanded
 
-(defvar *convert-list* nil)
-(defvar *list-of-relational-vars* nil) ;; list of expressions
-(defvar *incl-excl-var-id-indx-pairs*  nil) ;; (bddvarid . index)
+(defvar *list-of-relational-vars*) ;; list of expressions
+(defvar *incl-excl-var-id-indx-pairs*) ;; (bddvarid . index)
 (defvar *mu-verbose* nil)
+(defvar *mu-nu-lambda-bindings-list*)
 
 (addrule 'musimp () ((fnums *) dynamic-ordering? irredundant? verbose?)
   (musimp-fun fnums dynamic-ordering? irredundant? verbose?)

@@ -108,6 +108,14 @@
   #+allegro (setq excl:*enclose-printer-errors* nil)
   ;; The uiop:*temporary-directory* can be set wrong on the Mac
   ;; Possible we want to use TMPDIR value regardless
+  #+sbcl
+  (let* ((size-str (sb-posix:getenv "PVS_SBCL_NURSERY_SIZE"))
+	 (size (when size-str (ignore-errors (parse-integer size-str)))))
+    (when size-str
+      (if (and (integerp size) (plusp size))
+	  (setf (sb-ext:bytes-consed-between-gcs) (* size 1024 1024))
+	  (pvs-message "PVS_SBCL_NURSERY_SIZE = ~a should be set to a positive integer"
+	    size-str))))
   (let ((tmpdir (environment-variable "TMPDIR")))
     (when tmpdir
       (unless (and (uiop:directory-exists-p tmpdir)
@@ -1219,8 +1227,9 @@ escapes here."
 	     (othy (find nthy old-theories :test #'same-id))
 	     (replace? nil)) ;; Whether to replace instead of modify old-theory
 	(if othy
-	    (let* ((*current-context* (saved-context othy))
+	    (let* ((*current-context* (or (saved-context othy) (context othy)))
 		   (diff (compare othy nthy)))
+	      (assert *current-context* () "update-parsed-theories no *current-context*")
 	      ;; diff is nil - lexical changes only
 	      ;;         (odecl . ndecl) - first place where othy and nthy differ
 	      ;;         (odecl . nil) - odecl on was removed from end
@@ -1328,19 +1337,16 @@ escapes here."
 ;; between othy and nthy. ndecl might be a change to odecl, or a newly
 ;; inserted decl, or an indication that the odecl has been deleted, or even
 ;; simply a reordering of decls at that point.
-(defun merge-parsed-theory (odecl ndecl othy nthy)
-  ;; odecl is the last kept theory
+(defun merge-parsed-theory (last-kept-decl ndecl othy nthy)
   (let* ((odecls (all-decls othy))
-	 ;;(ndecls (all-decls nthy))
-	 (replaced (when odecl (cdr (memq odecl odecls))))
-	 ;;(ohead (ldiff odecls replaced))
-	 ;;(ntail (memq ndecl ndecls))
-	 )
+	 (replaced (when last-kept-decl (cdr (memq last-kept-decl odecls)))))
+    (assert *current-context* () "merge-parsed-theory no *current-context*?")
     ;; Can only keep assuming instances for importings before odecl
-    (assert (memq odecl (all-decls othy)) ()
+    (assert (memq last-kept-decl (all-decls othy)) ()
 	    "merge-parsed-theory - decl missing from all-decls")
-    (when (and odecl (assuming-instances othy))
-      (let ((pdecls (memq odecl (reverse odecls))))
+    ;; Reset assuming-instances
+    (when (and last-kept-decl (assuming-instances othy))
+      (let ((pdecls (memq last-kept-decl (reverse odecls))))
 	(assert pdecls)
 	(if (cdr pdecls)
 	    (let ((vis-instances (assuming-instances (cadr pdecls))))
@@ -1353,16 +1359,13 @@ escapes here."
     (remove-from-theory-attributes replaced othy)
     ;; Now apply the diffs - modifies the old theory,
     ;; keeping everything above odecl
-    (assert (memq odecl (all-decls othy)) () "merge-parsed-theory - 2")
-    (merge-parsed-theory-decls odecl ndecl othy nthy)
-    (assert (memq odecl (all-decls othy)) () "merge-parsed-theory - 3")
+    (merge-parsed-theory-decls last-kept-decl ndecl othy nthy)
     ;; formals-sans-usings
     (setf (formals-sans-usings othy) (remove-if #'importing-param? (formals othy)))
     (reset-typecheck-caches)
     (when (recursive-type? othy)
       (break "recursive-type"))
     (untypecheck-usedbys othy)
-    (assert (memq odecl (all-decls othy)) () "merge-parsed-theory - 4")
     replaced))
 
 (defun remove-from-theory-attributes (replaced othy)
@@ -1425,16 +1428,15 @@ escapes here."
     (dolist (cursec '(formals theory-formal-decls assuming theory))
       (let ((section (slot-value othy cursec)))
 	(setq found-diff (or found-diff (eq cursec (or osec nsec))))
-	(assert (memq last-kept-decl (all-decls othy)) () "merge-parsed-theory-decls - 1")
 	(cond ((eq cursec osec)
-	       (let* ((kept-part (ldiff section (cdr (memq last-kept-decl section))))
-		      (new-part (when ndecl (memq ndecl (slot-value nthy cursec))))
+	       (let* ((nlkd (find last-kept-decl (all-decls nthy) :test #'compare-decl))
+			;; (find (str last-kept-decl) (all-decls nthy)
+			;; 	  :key #'str :test #'string=))
+		      (kept-part (ldiff section (cdr (memq last-kept-decl section))))
+		      (new-part (when nlkd (cdr (memq nlkd (slot-value nthy cursec)))))
 		      (newsec (append kept-part new-part)))
-		 (assert (memq last-kept-decl newsec) ()
-			 "merge-parsed-theory-decls - 2")
-		 ;; (assert (= (length (slot-value nthy cursec))
-		 ;; 	    (length (remove-if #'generated-by newsec))))
-		 ;; This is destructive - othy has been modified
+		 (assert (memq last-kept-decl newsec) () "merge-parsed-theory-decls - 2")
+		 ;; This is destructive - modifies othy
 		 (setf (slot-value othy cursec) newsec)))
 	      ((eq cursec nsec)
 	       (setf (slot-value othy cursec)
@@ -1444,7 +1446,6 @@ escapes here."
 	       (setf (slot-value othy cursec) (slot-value nthy cursec)))
 	      ;; No need for else - othy is fine to keep
 	      )))
-    (assert (memq last-kept-decl (all-decls othy)) () "merge-parsed-theory-decls - 3")
     (assert (null (compare othy nthy)))
     ))
 
@@ -1561,68 +1562,73 @@ Needs to pay attention to sections."
 ;(defun ps (theoryname &optional forced?)
 ;  (parse-file theoryname forced? no-message?))
 
+(defvar *force-typecheck* nil)
+
+(defun force-typecheck (&optional (force? t))
+  (setq *force-typecheck* force?))
 
 ;;; Typechecking files.
 
-(defun typecheck-file (fileref &optional forced? prove-tccs? importchain?
+(defun typecheck-file (fileref &optional force? prove-tccs? importchain?
 				 nomsg? outside-call?)
-    (or (prelude-file-theories fileref)
-	(with-pvs-file (filename) fileref
-	  (let ((*parsing-files* (when (boundp '*parsing-files*) *parsing-files*)))
-	    (multiple-value-bind (theories restored? th-diffs)
-		(parse-file filename forced? nomsg? t)
-	      (declare (ignore restored?))
-	      (let ((*current-file* filename)
-		    (*typechecking-module* nil))
-		(unless theories
-		  (let ((err (format nil "~a not found" filename)))
-		    (pvs-error "Typecheck error" err)))
-		(cond ((and (not forced?)
-			    theories
-			    (every #'(lambda (th)
-				       (let ((*current-context* (saved-context th)))
-					 (typechecked? th)))
-				   theories))
-		       (unless nomsg?
-			 (pvs-message
-			     "~a ~:[is already typechecked~;is typechecked~]~a"
-			   filename
-			   th-diffs
-			   (if (and prove-tccs? (not *in-checker*))
-			       " - attempting proofs of TCCs" ""))))
-		      (t (pvs-message "Typechecking ~a" filename)
-			 (when forced?
-			   (delete-generated-adt-files theories))
-			 (typecheck-theories filename theories)
-			 #+pvsdebug (assert (every #'typechecked? theories))
-			 (dolist (th theories)
-			   (let ((last-kept-entry
-				  (assq (id th) (last-kept-decls *workspace-session*))))
-			     (when last-kept-entry
-			       (unless forced?
-				 (let ((rem-decls (or (cdr (memq (cdr last-kept-entry)
-								 (all-decls th)))
-						      (all-decls th))))
-				   (dolist (thelt rem-decls)
-				     (when (formula-decl? thelt)
-				       (setf (proof-status thelt) 'unchecked)))))
-			       (setf (last-kept-decls *workspace-session*)
-				     (delete last-kept-entry
-					     (last-kept-decls *workspace-session*))))))
-			 ;; .pvscontext
-			 (update-context filename)
-			 ;;(update-info-file filename theories)
-			 ))
-		(when prove-tccs?
-		  (if *in-checker*
-		      (pvs-message
-			  "Must exit the prover before running typecheck-prove")
-		      (let ((*noninteractive* t))
-			(prove-tccs* theories importchain?))))
-		(if outside-call?
-		    ;; Emacs expects t or nil - error will not get here
-		    (and th-diffs t)
-		    (values theories th-diffs))))))))
+  (or (prelude-file-theories fileref)
+      (with-pvs-file (filename) fileref
+	(let ((forced? (or force? *force-typecheck*))
+	      (*parsing-files* (when (boundp '*parsing-files*) *parsing-files*)))
+	  (multiple-value-bind (theories restored? th-diffs)
+	      (parse-file filename forced? nomsg? t)
+	    (declare (ignore restored?))
+	    (let ((*current-file* filename)
+		  (*typechecking-module* nil))
+	      (unless theories
+		(let ((err (format nil "~a not found" filename)))
+		  (pvs-error "Typecheck error" err)))
+	      (cond ((and (not forced?)
+			  theories
+			  (every #'(lambda (th)
+				     (let ((*current-context* (saved-context th)))
+				       (typechecked? th)))
+				 theories))
+		     (unless nomsg?
+		       (pvs-message
+			   "~a ~:[is already typechecked~;is typechecked~]~a"
+			 filename
+			 th-diffs
+			 (if (and prove-tccs? (not *in-checker*))
+			     " - attempting proofs of TCCs" ""))))
+		    (t (pvs-message "Typechecking ~a" filename)
+		       (when forced?
+			 (delete-generated-adt-files theories))
+		       (typecheck-theories filename theories)
+		       #+pvsdebug (assert (every #'typechecked? theories))
+		       (dolist (th theories)
+			 (let ((last-kept-entry
+				(assq (id th) (last-kept-decls *workspace-session*))))
+			   (when last-kept-entry
+			     (unless forced?
+			       (let ((rem-decls (or (cdr (memq (cdr last-kept-entry)
+							       (all-decls th)))
+						    (all-decls th))))
+				 (dolist (thelt rem-decls)
+				   (when (formula-decl? thelt)
+				     (setf (proof-status thelt) 'unchecked)))))
+			     (setf (last-kept-decls *workspace-session*)
+				   (delete last-kept-entry
+					   (last-kept-decls *workspace-session*))))))
+		       ;; .pvscontext
+		       (update-context filename)
+		       ;;(update-info-file filename theories)
+		       ))
+	      (when prove-tccs?
+		(if *in-checker*
+		    (pvs-message
+			"Must exit the prover before running typecheck-prove")
+		    (let ((*noninteractive* t))
+		      (prove-tccs* theories importchain?))))
+	      (if outside-call?
+		  ;; Emacs expects t or nil - error will not get here
+		  (and th-diffs t)
+		  (values theories th-diffs))))))))
 
 (defun typecheck-theory (str &optional dir)
   (let* ((pdir (if dir (uiop:directory-exists-p dir) (current-context-path)))
@@ -2620,7 +2626,7 @@ Note that even proved ones get overwritten"
   (let* ((ath (get-typechecked-theory theoryref))
 	 (theory (if (recursive-type? ath)
 		     (adt-theory ath)
-		     theory))
+		     ath))
 	 (unproved-only? (and arg (not (minusp arg))))
 	 (include-trivial? (and arg (minusp arg)))
 	 (*xt-periods-allowed* t)
@@ -2764,10 +2770,14 @@ Note that even proved ones get overwritten"
 			(all-decls theory))))
 	  (nth pos decls)))))
 
-(defun tcc? (decl)
-  (and (formula-decl? decl)
-       (eq (kind decl) 'tcc)))
+(defmethod tcc? ((decl formula-decl))
+  (eq (kind decl) 'tcc))
 
+(defmethod tcc? ((fe formula-entry))
+  (cl-ppcre:scan "_TCC[0-9]+$" (string (fe-id fe))))
+
+(defmethod tcc? (obj)
+  nil)
 
 (defun parsed-file? (filename)
   (let* ((file (if (pathnamep filename)
@@ -3396,10 +3406,11 @@ If formname is nil, then formref should resolve to a unique formula name."
 
 (defun prove-pvs-file (fileref retry? &optional use-default-dp? save-proofs?)
   (with-pvs-file (fname) fileref
-    (let ((theories (typecheck-file fname))
-	  (*use-default-dp?* use-default-dp?))
+    (let* ((theories (typecheck-file fname))
+	   (atheories (add-rec-type-theories theories))
+	   (*use-default-dp?* use-default-dp?))
       (prove-theories fname theories retry? use-default-dp? save-proofs?)
-      (status-proof-pvs-file fname))))
+      (status-proof-theories atheories))))
 
 (defun prove-pvs-theories (theory-names retry? &optional use-default-dp? save-proofs?)
   (when theory-names
@@ -3580,6 +3591,16 @@ If formname is nil, then formref should resolve to a unique formula name."
     (pvs-message
 	"~a: ~d proofs attempted, ~d proved in ~,2,-3f real, ~,2,-3f cpu seconds"
       name total proved realtime runtime)))
+
+(defun add-rec-type-theories (theories &optional atheories)
+  (if (null theories)
+      (nreverse atheories)
+      (add-rec-type-theories
+       (cdr theories)
+       (if (recursive-type? (car theories))
+	   (append (reverse (adt-generated-theories (car theories)))
+		   (cons (car theories) atheories))
+	   (cons (car theories) atheories)))))
 
 
 ;;; Editing proofs
