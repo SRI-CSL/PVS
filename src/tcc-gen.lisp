@@ -2317,9 +2317,9 @@ the same id for the substitution."
     (tcc-evaluates-to-true* exprs)))
 
 (defun tcc-evaluates-to-true* (exprs)
-  (and exprs
-       (or (and (ground-arithmetic-term? (car exprs))
-		(get-arithmetic-value (car exprs)))
+  (or (null exprs)
+      (and (ground-arithmetic-term? (car exprs))
+	   (get-arithmetic-value (car exprs))
 	   (tcc-evaluates-to-true* (cdr exprs)))))
 
 (defun tcc-origin-place (expr type)
