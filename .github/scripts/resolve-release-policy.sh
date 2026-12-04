@@ -56,6 +56,10 @@ release_version=${PVS_RELEASE_VERSION:-}
 [[ -n ${GITHUB_REF_TYPE:-} ]] || fail "GITHUB_REF_TYPE is required"
 [[ -n ${GITHUB_REF_NAME:-} ]] || fail "GITHUB_REF_NAME is required"
 [[ -n ${GITHUB_SHA:-} ]] || fail "GITHUB_SHA is required"
+event_sha=$(git rev-parse --verify "${GITHUB_SHA}^{commit}") ||
+  fail "cannot resolve event commit $GITHUB_SHA"
+[[ $(git rev-parse HEAD) == "$event_sha" ]] ||
+  fail "checkout does not match event commit $event_sha"
 
 publish=false
 channel=none
@@ -83,23 +87,26 @@ case ${GITHUB_REF_TYPE} in
     ;;
   tag)
     if [[ ${GITHUB_REF_NAME} =~ $stable_tag_pattern ]]; then
-      fetch_args=(--no-tags)
-      if [[ $(git rev-parse --is-shallow-repository 2>/dev/null) == true ]]; then
-        fetch_args+=(--unshallow)
-      fi
-      git fetch "${fetch_args[@]}" origin \
-        "refs/heads/${stable_branch}:refs/remotes/origin/${stable_branch}" >/dev/null 2>&1 || {
-        fail "unable to fetch stable branch origin/${stable_branch} for tag validation"
-      }
-      if git merge-base --is-ancestor "$GITHUB_SHA" "refs/remotes/origin/${stable_branch}"; then
-        publish=true
-        channel=stable
-        release_tag=${GITHUB_REF_NAME}
-        release_title="PVS ${GITHUB_REF_NAME#pvs}"
-        prerelease=false
-        move_tag=false
-        artifact_label=$release_tag
-      fi
+      branch_ref="refs/heads/$stable_branch"
+      tag_ref="refs/tags/$GITHUB_REF_NAME"
+      refs=$(git ls-remote origin "$branch_ref" "$tag_ref" "$tag_ref^{}") ||
+        fail "unable to read $branch_ref and $tag_ref from origin"
+      stable_sha=$(awk -v ref="$branch_ref" '$2 == ref { print $1 }' <<< "$refs")
+      tag_sha=$(awk -v ref="$tag_ref" '
+        $2 == ref { tag = $1 }
+        $2 == ref "^{}" { peeled = $1 }
+        END { print (peeled ? peeled : tag) }
+      ' <<< "$refs")
+      [[ $tag_sha == "$event_sha" ]] ||
+        fail "origin tag $GITHUB_REF_NAME points to ${tag_sha:-<missing>}, expected event commit $event_sha"
+      [[ $stable_sha == "$event_sha" ]] ||
+        fail "stable tag $GITHUB_REF_NAME points to $event_sha, expected $stable_branch tip ${stable_sha:-<missing>}"
+
+      publish=true
+      channel=stable
+      release_tag=$GITHUB_REF_NAME
+      release_title="PVS ${GITHUB_REF_NAME#pvs}"
+      artifact_label=$release_tag
     fi
     ;;
 esac

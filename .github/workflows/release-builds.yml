@@ -110,6 +110,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/release-artifacts
 
+      - name: Recheck stable tag before publication
+        if: ${{ needs.release-policy.outputs.channel == 'stable' }}
+        run: bash ./.github/scripts/resolve-release-policy.sh
+
       - name: Publish release assets
         run: |
           artifact_root="$RUNNER_TEMP/release-artifacts"
@@ -173,7 +177,7 @@ jobs:
               args+=(--prerelease)
             fi
             if [[ $RELEASE_CHANNEL == 'stable' ]]; then
-              args+=(--latest)
+              args+=(--latest --target "$(git rev-parse HEAD)")
             fi
             if [[ $first_publish == true && $RELEASE_MOVE_TAG == 'true' ]]; then
               args+=(--move-tag)
