@@ -411,6 +411,11 @@ def build_metadata(args):
     source_root = Path(args.source_root).resolve()
     github = github_metadata()
     git = git_metadata(source_root)
+    version = args.version
+    if github and github["ref_type"] == "tag":
+        release_tag = re.fullmatch(r"pvs([0-9]+\.[0-9]+\.[1-9][0-9]*)", github["ref_name"] or "")
+        if release_tag:
+            version = release_tag.group(1)
     build_id = "{}-{}".format(
         git.get("commit", {}).get("short_sha") or "unknown", int(now.timestamp())
     )
@@ -420,7 +425,7 @@ def build_metadata(args):
         )
     return {
         "schema_version": SCHEMA_VERSION,
-        "project": {"name": args.package, "version": args.version},
+        "project": {"name": args.package, "version": version},
         "build": {
             "id": build_id,
             "generated_at": generated_at,

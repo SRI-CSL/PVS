@@ -156,7 +156,7 @@ RELEASE_NOTES_TEXI = doc/release-notes/pvs$(VERSION)-release-notes.texi
 SYSTEM_FILES = README.md INSTALL LICENSE NOTICES install-sh \
 	pvs.asd pvs pvsio proveit provethem emacs/pvs.xpm emacs/pvslogo.gif \
 	pvs-tex.sub pvs.sty Examples \
-	$(wildcard lib/*.pvs lib/*.prf lib/*.help) \
+	lib/.pvslib $(wildcard lib/*.pvs lib/*.prf lib/*.help) \
 	lib/pvs.grammar lib/pvs.bnf lib/pvs-style.css \
 	wish/pvs-support.tcl \
 	python $(wildcard doc/release-notes/pvs-release-notes.info) \
