@@ -87,14 +87,12 @@ if ! (
       --prefix="$prefix" \
       --arch=arm64 \
       --with-sb-thread \
-      --with-mark-region-gc \
       --xc-host="$xc_host"
   else
     sh make.sh \
       --prefix="$prefix" \
       --arch=arm64 \
       --with-sb-thread \
-      --with-mark-region-gc \
       --xc-host="$xc_host"
   fi
   sh install.sh
