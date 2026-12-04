@@ -99,8 +99,13 @@
       (port-availability-status "127.0.0.1" port)
     (case status
       (:available
-       ;; Clack's default server is still :HUNCHENTOOT, but newer releases load
-       ;; handlers from separate systems, so keep the intended backend explicit.
+       ;; Recent Clack looks up the slash spelling before the original dotted
+       ;; spelling. Use the handler already loaded into the image in both cases.
+       (unless (find-package "CLACK/HANDLER/HUNCHENTOOT")
+         (let ((handler (or (find-package :clack.handler.hunchentoot)
+                            (error "The bundled Clack Hunchentoot handler is missing"))))
+           (rename-package handler (package-name handler)
+                           (cons "CLACK/HANDLER/HUNCHENTOOT" (package-nicknames handler)))))
        (setq hunchentoot:*default-connection-timeout* 18000) ;; default 20
        (setq *websocket-server*
 	     (clack:clackup #'websocket-pvs-server :server :hunchentoot :port port)))
