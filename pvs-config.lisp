@@ -174,15 +174,19 @@
 
 #+sbcl
 (defun scrub-runtime-image-state ()
-  (ignore-errors (asdf:clear-system :pvs))
-  (ignore-errors (asdf/source-registry:clear-source-registry))
-  (ignore-errors (asdf/output-translations:clear-output-translations))
-  (ignore-errors (uiop:clear-configuration))
-  (ignore-errors
-    (setf uiop/configuration:*user-cache*
-          (uiop/configuration::compute-user-cache)))
+  ;; Keep loaded code available to ASDF while dropping its build-time files.
+  (let ((loaded (asdf:already-loaded-systems)))
+    (dolist (name (asdf:registered-systems))
+      (let ((system (asdf:registered-system name)))
+        (when (and system (asdf:system-source-file system))
+          (when (member name loaded :test #'string=)
+            (asdf:register-immutable-system name))
+          (asdf:clear-system name)))))
+  (asdf:clear-configuration)
+  (setf asdf:*central-registry* nil
+        uiop/configuration:*user-cache* nil
+        uiop:*temporary-directory* nil)
   (ignore-errors (when (fboundp 'close-pvs-log) (close-pvs-log)))
-  (setf asdf:*central-registry* nil)
   (setq *pvs-log-stream* nil
 	*pvs-log-directory* "~/.pvslog/"
 	*pvs-path* nil))

@@ -232,7 +232,7 @@
   '(|x32| |y32|) '(|uint32| |uint32|) "{return x32^y32;}")
 
 (def-c-attach-primitive "integer_bv_ops" "u64xor" "uint64"
-  '(|x64| |y64|) '(|uint64| |uint64|) "{return x64 & y64;}")
+  '(|x64| |y64|) '(|uint64| |uint64|) "{return x64 ^ y64;}")
 
 (def-c-attach-primitive "integer_bv_ops" "u8and" "uint8"
   '(|x8| |y8|) '(|uint8| |uint8|) "{return x8 & y8;}")
