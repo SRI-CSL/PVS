@@ -2247,7 +2247,8 @@
 (defun make!-update-expr (expression assignments)
   (assert (type expression))
   (let* ((has-maplet? (some #'(lambda (ass) (typep ass  'maplet)) assignments))
-	 (utype (if has-maplet?
+	 (utype (if (or has-maplet?
+			(lambda-expr? expression))
 		    (find-update-commontype (type expression) expression assignments)
 		    (find-supertype (type expression))))
 	 (uexpr (make-instance 'update-expr

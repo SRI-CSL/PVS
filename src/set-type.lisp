@@ -1,11 +1,6 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; -*- Mode: Lisp -*- ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; set-type.lisp -- 
 ;; Author          : Sam Owre
-;; Created On      : Wed Oct 20 00:42:24 1993
-;; Last Modified By: Sam Owre
-;; Last Modified On: Tue May 25 17:58:36 2004
-;; Update Count    : 161
-;; Status          : Stable
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; --------------------------------------------------------------------
@@ -4576,7 +4571,16 @@ type of the lhs."
         (set-type* expression
 		   (if (some #'maplet? assignments) axtype expected))
         (set-assignment-arg-types args-list values expression expr expected)
-        (setf (type expr) atype)))))
+        (setf (type expr)
+	      (if (typep expression '(and lambda-expr (not lambda-expr-with-type)))
+		  (lift-range-type atype)
+		  atype))))))
+
+(defmethod lift-range-type ((te funtype))
+  (let ((nrange (find-supertype (range te))))
+    (if (eq nrange (range te))
+	te
+	(mk-funtype (domain te) nrange))))
 
 (defmethod set-type* ((expr update-expr) (expected datatype-subtype))
   (set-type-update-expr-datatype expr expected))
