@@ -390,12 +390,13 @@ instances, e.g., other declarations within the theory, or self-references."
 	     (not (typep obj '(or skolem-const-decl decl-formal)))
 	     (not (and (judgement? obj) (generated-by obj))))
 	(if (external-library-reference? module)
-	    (reserve-space 5
+	    (reserve-space 6
 	      (push-word (store-obj 'decllibref))
 	      (push-word (store-obj (get-library-id (context-path module))))
 	      (push-word (store-obj (context-path module)))
 	      (push-word (store-obj (id module)))
-	      (push-word (position obj (all-decls module))))
+	      (push-word (position obj (all-decls module)))
+	      (push-word (store-obj (id obj))))
 	    (store-declref obj))
 	(let ((*saving-declaration* obj))
 	  (call-next-method)))))
@@ -432,10 +433,11 @@ instances, e.g., other declarations within the theory, or self-references."
 	 (push-word (store-obj (id obj)))))
       (t (let ((dpos (position obj (all-decls module))))
 	   (assert dpos () "no dpos?")
-	   (reserve-space 3
+	   (reserve-space 4
 	     (push-word (store-obj 'declref))
 	     (push-word (store-obj (id module)))
-	     (push-word dpos)))))))
+	     (push-word dpos)
+	     (push-word (store-obj (id obj)))))))))
 
 (defmethod store-object* :around ((obj inline-recursive-type))
   (with-slots ((theory adt-theory)) obj
@@ -443,19 +445,21 @@ instances, e.g., other declarations within the theory, or self-references."
     (assert (position obj (all-decls theory)))
     (if (not (eq theory *saving-theory*))
 	(if (external-library-reference? theory)
-	    (reserve-space 5
+	    (reserve-space 6
 	      (push-word (store-obj 'decllibref))
 	      (push-word (store-obj (get-library-id (context-path theory))))
 	      (push-word (store-obj (context-path theory)))
 	      (push-word (store-obj (id theory)))
-	      (push-word (position obj (all-decls theory))))
-	    (reserve-space 3
+	      (push-word (position obj (all-decls theory)))
+	      (push-word (store-obj (id obj))))
+	    (reserve-space 4
 	      ;; (assert (or (from-prelude? theory)
 	      ;; 		  (assq theory (all-usings *saving-theory*)))
 	      ;; 	      () "Storing inline-recursive-type from unimported theory")
 	      (push-word (store-obj 'declref))
 	      (push-word (store-obj (id theory)))
-	      (push-word (position obj (all-decls theory)))))
+	      (push-word (position obj (all-decls theory)))
+	      (push-word (store-obj (id obj)))))
 	(let ((*saving-declaration* obj))
 	  (call-next-method)))))
 
@@ -713,7 +717,21 @@ type-decls in classes-decl.lisp."
       (unless decl
 	;;(break "No decl?")
 	(error "Declaration was not found"))
+      (check-fetched-declref decl (fetch-obj (stored-word 3)) theory decl-pos)
       decl)))
+
+(defun check-fetched-declref (decl stored-id theory decl-pos)
+  "A declaration reference in a bin file is the position of the declaration
+in its theory. The position is correct only if the theory has the same
+declarations as when the bin file was written. For example, a change in
+TCC generation can add a TCC to a prelude theory and move the declarations
+after it. Signal an error when the declaration at the position does not
+have the stored id. The bin file is then not used, and the theory is
+typechecked again."
+  (unless (eq (id decl) stored-id)
+    (error "Declaration ~a at position ~d of theory ~a is not ~a: ~
+            the theory changed after the bin file was written"
+	   (id decl) decl-pos (id theory) stored-id)))
 
 (setf (get 'declformal-declref 'fetcher) 'fetch-declformal-declref)
 (defun fetch-declformal-declref ()
@@ -734,6 +752,7 @@ type-decls in classes-decl.lisp."
     (let* ((decl-pos (stored-word 4))
 	   (decl (nth decl-pos (all-decls theory))))
       (assert decl () "Declaration was not found")
+      (check-fetched-declref decl (fetch-obj (stored-word 5)) theory decl-pos)
       decl)))
 
 (setf (get 'const-number-decl 'fetcher) 'fetch-const-number-decl)
