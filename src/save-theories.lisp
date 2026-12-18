@@ -60,9 +60,15 @@ instances, e.g., other declarations within the theory, or self-references."
 	(start-time (get-internal-real-time))
 	(*bin-theories-set* nil))
     (multiple-value-bind (vtheory fetch-error)
-	(if *ignore-binfile-errors*
-	    (ignore-lisp-errors (fetch-object-from-file file))
-	    (fetch-object-from-file file))
+	;; Check the version first: a bin file of another version can have
+	;; another format, and then the fetch fails with an unclear error.
+	(flet ((fetch-binfile ()
+		 (if (eql (fetch-object-from-file file t) *binfile-version*)
+		     (fetch-object-from-file file)
+		     :other-version)))
+	  (if *ignore-binfile-errors*
+	      (ignore-lisp-errors (fetch-binfile))
+	      (fetch-binfile)))
       (let ((load-time (get-internal-real-time)))
 	(cond ((and (consp vtheory)
 		    (integerp (car vtheory))
