@@ -329,7 +329,7 @@ append() {
 
 add_prelude_lib() {
     local lib=$1
-    lib=$(cd $lib && pwd -P)
+    lib=$(cd "$lib" && pwd -P)
     if [ -z "$lib" ]; then
 	echo "Error (proveit): Prelude directory $1 not found"
 	exit 1
@@ -346,7 +346,7 @@ add_lib_path() {
     if [ -z "$path" ]; then
 	path=`pwd -P`
     else
-	path=$(cd $path && pwd -P)
+	path=$(cd "$path" && pwd -P)
     fi
     if [ -z "$path" ]; then
 	echo "Error (proveit): Path $1 is not a directory"
@@ -691,7 +691,7 @@ proveit() {
       export PROVEITLISPTXTPROOFS="$LISPTXTPROOFS"
       export PROVEITLISPTEXPROOFS="$LISPTEXPROOFS"
       export PROVEITLISPALTMODES="`list_to_lisp $ALTMODES`"
-      export PROVEITLISPPRELUDEXTS="`list_to_lisp $PRELUDEXTS`"
+      export PROVEITLISPPRELUDEXTS="`list_to_lisp "$PRELUDEXTS"`"
       export PROVEITLISPENABLEDORACLES="`list_to_lisp $ENABLEDORACLES`"
       if [ "$DISABLEALLORACLES" ]; then
 	  DISABLEDORACLES="_"
@@ -837,10 +837,16 @@ while [ $# -gt 0 ]; do
 		    echo "Error (proveit): Expected --add-path <path>"
 		    exit 1;;
 		*)
-		    dir=$1
-		    for path in $(echo "$dir" | tr ':' ' ')
+		    # Split at ':' only, so that a directory name can have spaces
+		    rest=$1
+		    while [ -n "$rest" ]
 		    do
-			add_lib_path $path
+			path=${rest%%:*}
+			case "$rest" in
+			    *:*) rest=${rest#*:};;
+			    *) rest=;;
+			esac
+			[ -n "$path" ] && add_lib_path "$path"
 		    done
 	    esac;;
 	-o|--out)
@@ -862,10 +868,16 @@ while [ $# -gt 0 ]; do
 		    echo "Error (proveit): Expected --prelude-ext <p1,..,pn>"
 		    exit 1;;
 		*)
-		    dir=$1
-		    for lib in $(echo "$dir" | tr ',' ' ')
+		    # Split at ',' only, so that a directory name can have spaces
+		    rest=$1
+		    while [ -n "$rest" ]
 		    do
-			add_prelude_lib $lib
+			lib=${rest%%,*}
+			case "$rest" in
+			    *,*) rest=${rest#*,};;
+			    *) rest=;;
+			esac
+			[ -n "$lib" ] && add_prelude_lib "$lib"
 		    done
 	    esac;;
 	--no-prelude-ext)
