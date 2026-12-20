@@ -506,8 +506,23 @@
 			  :starting-time timestamp)))
       (push md-reporter *proof-status-reporters*))))
 
-(defun check-unreachable-theories ()
-  "Check unreachable theories in current context"
+(defun unimported-loaded-theories (chain-theories)
+  "Return the theories of the current workspace that have formulas to
+prove and are not in CHAIN-THEORIES, the import chain of top. Such a theory
+is in a file that top reaches through another theory of the file: PVS
+typechecks the whole file, but no theory imports the theory."
+  (sort-theories
+   (loop for th being the hash-values of (pvs-theories (current-workspace))
+	 when (and (provable-theory? th)
+		   (not (memq th chain-theories))
+		   (provable-formulas th))
+	   collect th)))
+
+(defun check-unreachable-theories (&optional unimported-theories topname)
+  "Check unreachable files in current context. A file is unreachable when
+none of its theories is typechecked. Also report UNIMPORTED-THEORIES, the
+theories that top does not import but that proveit proves, because their
+files are typechecked."
   (let* ((files-in-dir
 	  (loop for f in (directory(pathname "*.pvs")) collect (pathname-name f)))
 	 (reachable-files
@@ -516,7 +531,12 @@
 	 (missing-files (set-difference files-in-dir reachable-files :test #'string=)))
     (when missing-files
       (let ((plural (if (cdr missing-files) 0 1)))
-	(pvs-message "Warning: Unreachable file~p ~{~a~^, ~}" plural missing-files)))))
+	(pvs-message "Warning: Unreachable file~p ~{~a~^, ~}" plural missing-files)))
+    (when unimported-theories
+      (pvs-message "Warning: Theor~:[y~;ies~] not imported by ~a, proved too: ~{~a~^, ~}"
+	(cdr unimported-theories) topname
+	(mapcar #'(lambda (th) (format nil "~a (~a.pvs)" (id th) (filename th)))
+		unimported-theories)))))
 
 (defun pp-pvslib-path (path)
   "Get pp string of ws path using pvslib"
@@ -719,20 +739,29 @@ or a codatatype gives the provable theories that PVS generated from it."
 	     ;; codatatype gives its generated theories (_adt, _codt)
 	     (prove-theos  (sort-theories
 			    (provable-theories (mapcar #'car tc-thfs))))
-	     (all-theories (if import-chain?
-			       (sort-theories
-				(provable-theories
-				 (imported-theories-in-theories prove-theos)))
-			       prove-theos))
+	     (chain-theories (if import-chain?
+				 (sort-theories
+				  (provable-theories
+				   (imported-theories-in-theories prove-theos)))
+				 prove-theos))
+	     ;; With the import chain of top, also prove the theories that top
+	     ;; does not import but that are in a typechecked file.
+	     (top-run?     (and import-chain?
+				tc-thfs
+				(or (string= pvsname topname)
+				    (let ((top-thf (car (member topname tc-thfs :test #'string=
+								:key (lambda (thf) (id (car thf)))))))
+				      (and top-thf (null (cdr top-thf)))))))
+	     (unimported-theos (when top-run?
+				 (unimported-loaded-theories chain-theories)))
+	     (all-theories (if unimported-theos
+			       (sort-theories (append chain-theories unimported-theos))
+			       chain-theories))
 	     (all-thfs     (merge-thfs-theories tc-thfs all-theories)))
 	(when tc-thfs
-	  ;; check unreachable theories
-	  (when (and import-chain?
-		     (or (string= pvsname topname)
-			 (let ((top-thf (car (member topname tc-thfs :test #'string=
-						     :key (lambda (thf) (id (car thf)))))))
-			   (and top-thf (null (cdr top-thf))))))
-	    (check-unreachable-theories))
+	  ;; check unreachable files and unimported theories
+	  (when top-run?
+	    (check-unreachable-theories unimported-theos topname))
 	  ;; save dependency file
 	  (when (and dependencies? tc-theos)
 	    (save-dependencies depfile tc-theos tci-theos pvsname))
