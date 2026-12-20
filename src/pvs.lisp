@@ -2026,7 +2026,11 @@ Needs to pay attention to sections."
 		      (let ((*current-context* (context d)))
 			(prove-tcc d))))
 		(append (assuming theory) (theory theory))))
-	(when *justifications-changed?*
+	;; Do not save when theory is in a directory other than the current
+	;; workspace, for example a library. Thus a typecheck does not change
+	;; the .prf files of a library.
+	(when (and *justifications-changed?*
+		   (not (theory-in-other-workspace? theory)))
 	  (save-all-proofs theory))
 	(setf (tccs-tried? theory) t))))
 
