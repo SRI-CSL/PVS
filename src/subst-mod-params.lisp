@@ -3448,10 +3448,10 @@ lift[T: TYPE]: DATATYPE BEGIN  | lift_nat: DATATYPE BEGIN
 				  res)
 			   (let* ((rhs (cdr (assq (module decl) bindings)))
 				  (nmappings (when rhs (mappings (expr rhs))))
-				  (eqtype (when (memq (id mi)
-						      '(|equalities| |notequal|))
-					    (find-supertype
-					     (type-value (car nacts)))))
+				  ;; Do not lift the actual of equalities or notequal here:
+				  ;; subst-mod-params* (application) lifts it when = or /= is
+				  ;; applied. A bare = keeps the type of its context.
+				  (eqtype nil)
 				  ;;(imps (get-importings (module (declaration res))))
 				  (imps (gethash (module (declaration res))
 						 (lhash-table (current-using-hash))))
