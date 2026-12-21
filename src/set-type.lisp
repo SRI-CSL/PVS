@@ -2335,6 +2335,11 @@ type of the lhs."
              (setf (types (argument expr)) ptypes)
              (type-ambiguity (argument expr)))
             (t (set-type* (argument expr) (car ptypes))
+               ;; Compute the type from the field of the final argument
+               ;; type, not from the candidate types of typecheck*
+               (setf (types expr)
+                     (list (field-application-type
+                            (id expr) (type (argument expr)) (argument expr))))
                (set-expr-type expr expected))))))
 
 
