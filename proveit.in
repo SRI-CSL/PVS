@@ -107,6 +107,7 @@ reset_vars() {
     ARG=
     OUTBASE=
     OUTDIR=   # Absolute path
+    OUTDIRMSG=   # OUTDIR as shown in messages
     OUTFILE=  # Absolute path
     LOGFILE=  # Absolute path
     OUTPUTNAMES=
@@ -258,6 +259,19 @@ compile_outfile_names() {
 	OUTDIR=$(path_name $ARG)
     else
 	OUTDIR=$PVSCONTEXT
+    fi
+    # OUTDIRMSG: the output directory in messages. Use the directory as
+    # given with --dir, or a path relative to the current directory, so
+    # that summaries and grandtotals files do not hold local paths.
+    if [ "$DIR" ]; then
+	OUTDIRMSG=$DIR
+    else
+	local here=$(pwd -P)
+	case "$OUTDIR" in
+	    "$here") OUTDIRMSG=. ;;
+	    "$here"/*) OUTDIRMSG=${OUTDIR#"$here"/} ;;
+	    *) OUTDIRMSG=$OUTDIR ;;
+	esac
     fi
     # OUTBASE
     if [ "$OUT" ]; then
@@ -613,7 +627,7 @@ proveit() {
   fi
   cleanup
   if [ "$CLEAN" != "only" ]; then
-      echo "Processing $arg_msg. Writing $(echo $OUTPUTNAMES | sed -e 's/ /, /g') into $OUTDIR"
+      echo "Processing $arg_msg. Writing $(echo $OUTPUTNAMES | sed -e 's/ /, /g') into $OUTDIRMSG"
       if [ "$LISPGENERATETOP" = "t" ]; then
 	  if [ ! -e "$PVSCONTEXT/$TOP.pvs" ]; then
 	      if [ -z "$QUIET" ]; then
