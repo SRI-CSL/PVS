@@ -1601,7 +1601,7 @@ Point will be on the offending delimiter."
 	       (fset 'ask-user-about-lock-orig 'ask-user-about-lock)
 	       (fset 'ask-user-about-lock 'pvs-log-ignore-lock)
 	       (set-buffer logbuf)
-	       (when buffer-read-only (toggle-read-only))
+	       (when buffer-read-only (setq buffer-read-only nil))
 	       (clear-buffer logbuf)
 	       (let ((standard-output logbuf)
 		     (pvs-validating t)
