@@ -500,8 +500,9 @@ its dependencies."
   (unless (from-prelude? fdecl)
     (let ((fe (get-context-formula-entry fdecl))
 	  (prinfo (default-proof fdecl)))
-      (when (eq (id fdecl) '|only_subtype_elements|)
-	(setq fff fe))
+      ;; Debug code, disabled: fff is not declared and nothing reads it.
+      ;; (when (eq (id fdecl) '|only_subtype_elements|)
+      ;;   (setq fff fe))
       (setf (fe-status fe) (status prinfo))
       (setf (fe-proof-time fe)
 	    (list (run-time prinfo) (real-time prinfo) (interactive? prinfo)))
@@ -775,7 +776,9 @@ its dependencies."
 		    (if (consp fe)
 			(if (eq (cadr fe) t) (setf (cadr fe) "unchecked"))
 			(when (string-equal (fe-status fe) "proved")
-			  (break "hidden-formula-entries")
+			  ;; Disabled: this break stops PVS in the debugger (the
+			  ;; server waits for ever) before the reset below.
+			  ;; (break "hidden-formula-entries")
 			  (setf (fe-status fe) "unchecked"))))
 		fentries))
 	fentries))))
