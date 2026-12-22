@@ -404,7 +404,7 @@ fi
 if [ -n "$PVS_LIBRARY_PATH" -a -z "$rawmode" ]
  then
   plibs=`for plib in "${PVSPATH}"/lib/*; do if [ -d "$plib" ] && [ -f "$plib/.pvscontext" ]; then basename "$plib"; fi; done`
-  for path in `echo $PVS_LIBRARY_PATH | tr ':' ' '`
+  printf '%s\n' "$PVS_LIBRARY_PATH" | tr ':' '\n' | while IFS= read -r path
    do for plib in $plibs
        do if [ -d "$path/$plib" ]
            then echo "Warning: PVS_LIBRARY_PATH $path/$plib"
