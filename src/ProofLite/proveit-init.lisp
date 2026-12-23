@@ -859,3 +859,64 @@ or a codatatype gives the provable theories that PVS generated from it."
 	       (#\newline
 		(write-char #\Space strout))
 	       (t (write-char ch strout))))))
+
+;;
+;; proveit --prelude
+;;
+
+(defun proveit-prelude-check (name theories)
+  "Prints the proof summaries of theories under the heading name. Returns
+the formulas of theories that are not proved - complete, as a list of
+strings theory.formula. An axiom or an assumption is not checked:
+provable-formula? accepts one that has a stored proof, but a failed proof of
+an axiom is not an error."
+  (format t "~2%===== ~a =====" name)
+  (proof-summaries theories nil nil)
+  (let ((missed nil))
+    (dolist (theory (add-rec-type-theories theories))
+      (dolist (decl (provable-formulas theory))
+	(unless (or (memq (spelling decl) '(ASSUMPTION AXIOM))
+		    (string= (proof-status-string decl) "proved - complete"))
+	  (push (format nil "~a.~a (~a)" (id theory) (id decl)
+			(proof-status-string decl))
+		missed))))
+    (nreverse missed)))
+
+(defun proveit-prelude (&optional use-default-dp?)
+  "Reruns, with this image, the proof of each formula of the core prelude,
+the PVSio prelude, and the libraries in *distributed-prelude-libraries*.
+Prints a proof summary for each one, and each formula that is not proved -
+complete. Exits with 0 when every formula is proved - complete, with 142
+when one is not, and with 1 on an error. Writes no bin files; the workspace
+of each library still gets its .pvscontext, as with prove-prelude."
+  (let ((*print-readably* nil)
+	(*noninteractive* t)
+	(*pvs-verbose* 2)
+	(*disable-gc-printout* t)
+	(*dont-write-object-files* t)
+	(start (get-internal-real-time))
+	(missed nil))
+    (handler-bind
+	((error #'(lambda (cnd)
+		    (format t "~&~a~%" (remove-newline (format nil "Error: ~a" cnd)))
+		    (bye 1))))
+      (format t "~&Proving the prelude with PVS ~a (~a), built ~a~%"
+	      *pvs-version* (if (boundp '*pvs-git-describe*) *pvs-git-describe* "no git describe")
+	      (pvs-build-date))
+      (let ((*loading-prelude* t)
+	    (*proving-tcc* t))
+	(prove-theories "prelude" *prelude-theories* t use-default-dp?))
+      (setq missed (append (proveit-prelude-check "core prelude" (core-prelude-theories))
+			   (proveit-prelude-check "PVSio prelude" (pvsio-prelude-theories))))
+      (dolist (lib *distributed-prelude-libraries*)
+	(call-with-prelude-library-theories lib
+	  #'(lambda (theories)
+	      (prove-theories lib theories t use-default-dp?)
+	      (setq missed (append missed (proveit-prelude-check (format nil "library ~a" lib) theories))))))
+      (format t "~2%===== Result =====~%")
+      (if missed
+	  (format t "~d formulas are not proved - complete:~%~{  ~a~%~}" (length missed) missed)
+	  (format t "Every formula is proved - complete.~%"))
+      (format t "Elapsed: ~,1f s~%"
+	      (/ (- (get-internal-real-time) start) internal-time-units-per-second))
+      (bye (if missed 142 0)))))
