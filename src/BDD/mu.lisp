@@ -33,7 +33,6 @@
 
 (defvar *expand-term* nil) ;; t when a term should be fully expanded
 
-(defvar *list-of-relational-vars*) ;; list of expressions
 (defvar *incl-excl-var-id-indx-pairs*) ;; (bddvarid . index)
 (defvar *mu-verbose* nil)
 (defvar *mu-nu-lambda-bindings-list*)
@@ -157,7 +156,6 @@ time).  Verbose? set to T provides more information."
   ;; Should we lift-if here rather than in convert-pvs-to-mu*?
   (let ((*bound-variables* nil)
 	(*mu-nu-lambda-bindings-list* nil)
-        (*list-of-relational-vars* nil)
 	(mu-expr (convert-pvs-to-mu-formula expr)));; Formulas come first
     mu-expr))
 
@@ -715,8 +713,6 @@ time).  Verbose? set to T provides more information."
 		   (setf (gethash expr *pvs-bdd-hash*) bddhash-name)
 		   (unless (freevars expr)
 		     (setf (gethash bddhash-name *bdd-pvs-hash*) expr))
-		   (when is-rel-var
-		     (push expr *list-of-relational-vars*))
 		   mu-expression))))))
 
 
