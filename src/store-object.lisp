@@ -260,7 +260,9 @@
 
 (defvar *fetch-object-ptr*)
 
-(defun fetch-object (start)
+(defun fetch-object (start &optional car-only?)
+  "If car-only? is true, fetches only the car of the stored cons, for example
+the version number of a bin file."
   (when *storing-or-fetching*
     (error "Attempt to fetch object while in ~s~@
             (sorry, these functions are not reentrant)" *storing-or-fetching*))
@@ -274,7 +276,9 @@
     (fill *fetch-object-table* *fetch-object-not-present*
 	  :end (object-store start))
     (prog1
-	(fetch-obj (1+ start))
+	(if car-only?
+	    (fetch-obj (object-store (+ start 2)))
+	    (fetch-obj (1+ start)))
       (block loop
 	(loop
 	 (when (= *fetch-object-update-end* 0)
@@ -286,7 +290,7 @@
 				  *fetch-object-update-end*))))))))
 
 #+(or allegro cmu sbcl)
-(defun fetch-object-from-file (file)
+(defun fetch-object-from-file (file &optional car-only?)
   (with-open-file (f file :direction :input :element-type '(unsigned-byte 32))
     (setf (object-store 0) (read-byte f))
     (setf (object-store 1) (read-byte f))
@@ -315,7 +319,8 @@
 		(reverse-endian (object-store i)))))))
   (fetch-object (if (or (= (object-store 0) 1)
 			(= (reverse-endian (object-store 0)) 1))
-		    1 0)))
+		    1 0)
+		car-only?))
 
 #+lucid
 (defun fetch-object-from-file (file)

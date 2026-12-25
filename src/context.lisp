@@ -500,8 +500,9 @@ its dependencies."
   (unless (from-prelude? fdecl)
     (let ((fe (get-context-formula-entry fdecl))
 	  (prinfo (default-proof fdecl)))
-      (when (eq (id fdecl) '|only_subtype_elements|)
-	(setq fff fe))
+      ;; Debug code, disabled: fff is not declared and nothing reads it.
+      ;; (when (eq (id fdecl) '|only_subtype_elements|)
+      ;;   (setq fff fe))
       (setf (fe-status fe) (status prinfo))
       (setf (fe-proof-time fe)
 	    (list (run-time prinfo) (real-time prinfo) (interactive? prinfo)))
@@ -775,7 +776,9 @@ its dependencies."
 		    (if (consp fe)
 			(if (eq (cadr fe) t) (setf (cadr fe) "unchecked"))
 			(when (string-equal (fe-status fe) "proved")
-			  (break "hidden-formula-entries")
+			  ;; Disabled: this break stops PVS in the debugger (the
+			  ;; server waits for ever) before the reset below.
+			  ;; (break "hidden-formula-entries")
 			  (setf (fe-status fe) "unchecked"))))
 		fentries))
 	fentries))))
@@ -1480,18 +1483,43 @@ otherwise saves only if something changed."
   (unless (or *loading-prelude*
 	      (and theory (from-prelude? theory)))
     (if theory
-	(save-pvs-file-proofs (filename theory) force?)
+	(save-pvs-file-proofs (theory-pvs-file-ref theory) force?)
 	(maphash #'(lambda (file mods)
 		     ;; (car mods) is the timestamp
 		     (when (some #'has-proof? (cdr mods))
 		       (save-proofs (make-prf-pathname file) (cdr mods) force?)))
 		 (current-pvs-files)))))
 
+(defun theory-pvs-file-ref (theory)
+  "Returns the full pathname of the PVS file of theory, from its context-path.
+Thus save-pvs-file-proofs finds the file in the directory of theory, also when
+that directory is not the current workspace. A file of the current workspace
+can have the same name. If theory has no context-path, returns the file name."
+  (let ((dir (context-path theory)))
+    (if dir
+	(make-pathname :name (filename theory) :type "pvs"
+		       :defaults (uiop:ensure-directory-pathname dir))
+	(filename theory))))
+
+(defun theory-in-other-workspace? (theory)
+  "True when the directory of theory (its context-path) is not the current
+workspace."
+  (let ((dir (context-path theory)))
+    (and dir
+	 *workspace-session*
+	 (not (file-equal dir (current-context-path))))))
+
 (defun save-pvs-file-proofs (fileref &optional force?)
+  "Saves the proofs of the theories of the PVS file fileref to its .prf file.
+If the workspace of fileref has no theories for that file, for example because
+the file is not parsed, does not save. Thus the save does not write an empty
+.prf file and does not move all its proofs to orphaned-proofs.prf."
   (with-pvs-file (file) fileref
-    (save-proofs (make-prf-pathname file)
-		 (cdr (gethash file (current-pvs-files)))
-		 force?)))
+    (let ((theories (cdr (gethash file (current-pvs-files)))))
+      (if theories
+	  (save-proofs (make-prf-pathname file) theories force?)
+	  (pvs-message "No theories of ~a in ~a: proofs not saved"
+	    file (current-context-path))))))
 
 (defun has-proof? (mod)
   (some #'(lambda (d) (and (formula-decl? d) (justification d)))
@@ -1527,8 +1555,12 @@ otherwise saves only if something changed."
 
 (defun orphan-detached-proofs (filename file-proofs theory-proofs)
   "Copies any proofs in file-proofs that are not in theory-proofs to the
-orphan-proofs.prf file"
-  (let ((orphs nil))
+orphaned-proofs.prf file. filename is the pathname or namestring of the .prf
+file. Each entry has the form that restore-proofs writes:
+  (name theoryid declid index proof ...)
+where name is the PVS file name without directory and extension, as a string."
+  (let ((name (pathname-name filename))
+	(orphs nil))
     (dolist (fprfs file-proofs)
       (let ((tprfs (assq (car fprfs) theory-proofs)))
 	(if (null tprfs)
@@ -1536,22 +1568,42 @@ orphan-proofs.prf file"
 	    (setq orphs (nconc orphs
 			       (mapcar #'(lambda (fprf)
 					   ;; Add filename and theoryid
-					   `(,filename ,(car fprfs) ,@fprf))
+					   `(,name ,(car fprfs) ,@fprf))
 				 (cdr fprfs))))
 	    (dolist (fprf (cdr fprfs)) ;; formula proofs
 	      (unless (assq (car fprf) (cdr tprfs))
-		(setq orphs (nconc orphs `(,filename ,(car fprfs) ,@fprf))))))))
+		;; One entry for each formula proof
+		(setq orphs (nconc orphs
+				   (list `(,name ,(car fprfs) ,@fprf)))))))))
     (when orphs
       (add-to-orphaned-proofs-file orphs))))
 
 (defun add-to-orphaned-proofs-file (new-orphs)
-  (let* ((orphs (read-orphaned-proofs))
-	 (norphs (remove-if #'(lambda (norph) (member norph orphs :test #'equal))
-		   new-orphs)))
-    (pvs-message "Found ~d orphan proofs; ~d already orphaned"
-      (length orphs) (- (length orphs) (length norphs)))
-    (when norphs
-      (write-to-orphan-file (append norphs orphs)))))
+  "Adds the entries of new-orphs that are not in orphaned-proofs.prf to that
+file. Reads the file with get-orphaned-proofs, as restore-proofs does, so the
+entries that it cannot use go to orphaned-proofs.old and the valid entries
+stay. If the file cannot be read, appends new-orphs and keeps the content of
+the file."
+  (multiple-value-bind (orphs err)
+      (ignore-errors (get-orphaned-proofs))
+    (if err
+	(progn
+	  (pvs-message "Cannot read orphaned-proofs.prf: ~a~%Appending ~d proof(s) to it"
+	    err (length new-orphs))
+	  (with-open-file (orph "orphaned-proofs.prf"
+				:direction :output
+				:if-exists :append
+				:if-does-not-exist :create)
+	    (dolist (oprf new-orphs)
+	      (write oprf :stream orph
+		     :length nil :level nil :escape t :pretty nil))))
+	(let ((norphs (remove-if #'(lambda (norph)
+				     (member norph orphs :test #'equal))
+			new-orphs)))
+	  (pvs-message "Found ~d orphan proof(s); ~d already in orphaned-proofs.prf"
+	    (length new-orphs) (- (length new-orphs) (length norphs)))
+	  (when norphs
+	    (write-to-orphan-file (append norphs orphs)))))))
 
 (defun save-proofs-to-file (prf-file theory-proofs)
   "This replaces the contents of prf-file with theory-proofs.  It also
@@ -1797,11 +1849,12 @@ the current workspace is not that library."
 	      (pvs-lib-path? path)
 	      (not (file-equal path (current-context-path)))))))
 
-(defun trusted-library-workspace? ()
-  "True when the current workspace is a library in <pvs-path>/lib/ and
-with-workspace entered it from another workspace, see *loading-library*."
-  (and *loading-library*
-       (pvs-lib-path? (current-context-path))))
+(defun entered-from-other-workspace? ()
+  "True when with-workspace entered the current workspace from another
+directory. This occurs each time with-workspace enters another directory, for
+example when PVS loads a library such as reals in reals@sqrt, or typechecks a
+file of another directory by its full path. See *loading-library*."
+  (and *loading-library* t))
 
 (defun restore-proofs (filename &key read-only theories file-proofs)
   "Restore proofs from the corresponding .prf file - looks in
@@ -1813,11 +1866,18 @@ looking in orphaned proofs if not there. Unassigned proofs are added to
 orphaned-proofs, and the .prf and orphaned-proofs.prf are backed up and replaced
 if either has changed, unless :read-only is t.
 
+The restore is read-only when the theory is in a directory other than the
+current workspace (entered-from-other-workspace?). Thus a typecheck does
+not change the .prf files of another directory, and does not write
+orphaned-proofs.prf in it. The proofs that the restore cannot assign stay in
+the .prf file. When a later save writes that .prf file, it moves them to
+orphaned-proofs.prf in the same directory, see orphan-detached-proofs.
+
 Note that the proof status is set from the .pvscontext, since it also keeps the
 date of the .prf file for validation."
   (let* ((ftheories (or theories (get-theories filename)))
 	 (*valid-proofs-file* (valid-proofs-file filename))
-	 (read-only (or read-only (trusted-library-workspace?)))
+	 (read-only (or read-only (entered-from-other-workspace?)))
 	 (fproofs (or file-proofs (read-pvs-file-proofs filename))))
     (when fproofs
       (let* ((orphs (get-orphaned-proofs))
@@ -3302,8 +3362,7 @@ each context, the theories are in alphabetic order."
     (setf (proofs formula) (list default))
     ;; Update the proof file if requested
     (when save?
-      (let ((file (filename (module formula))))
-        (save-pvs-file-proofs file t)))  ;; force save
+      (save-pvs-file-proofs (theory-pvs-file-ref (module formula)) t))  ;; force save
     (pvs-message "Purged ~a non-default proof(s) from ~a (kept: ~a)"
                  (1- num-before) (id formula) (id default))
     t))

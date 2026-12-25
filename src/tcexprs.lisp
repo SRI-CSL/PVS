@@ -1,11 +1,9 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;; -*- Mode: Lisp -*- ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; tcexprs.lisp -- 
+;; tcexprs.lisp -- Typechecking of expressions
+;;                 Sets possible types (ptypes), the types are set in set-type.lisp
+;;                 types and declarations are typechecked in tcdecls.lisp
+;;                 Names are typechecked in resolve.lisp
 ;; Author          : Sam Owre
-;; Created On      : Sat Dec  4 12:35:56 1993
-;; Last Modified By: Sam Owre
-;; Last Modified On: Mon Apr 12 14:56:18 2004
-;; Update Count    : 50
-;; Status          : Stable
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; --------------------------------------------------------------------
@@ -2040,10 +2038,10 @@ field-decls, etc."
 
 (defun update-expr-types (expr)
   (let ((*generate-tccs* 'none))
-    (cond ((some #'maplet? (assignments expr))
+    (cond ((or (some #'maplet? (assignments expr))
+	       (typep (expression expr) '(and lambda-expr (not lambda-expr-with-type))))
 	   (let ((*dont-worry-about-full-instantiations* t)
 		 (*generate-tccs* 'none))
-	     ;;(break "maplet case")
 	     (find-update-commontypes expr)))
 	  (t (assert (singleton? (ptypes (expression expr))))
 	     (ptypes (expression expr))))))

@@ -159,11 +159,6 @@ jobs:
             echo
             echo "- Runner: \`macos-15-intel\`"
             echo "- Tarball artifact: \`${{ steps.artifacts.outputs.tgz }}\`"
-            if [ '${{ steps.release_policy.outputs.publish }}' = 'true' ]; then
-              echo "- GitHub release publication: handled by the consolidated release workflow"
-            else
-              echo "- GitHub release publication: skipped for ref \`${{ github.ref_name }}\`"
-            fi
             if [ '${{ steps.pkg_mode.outputs.enabled }}' = 'true' ]; then
               echo "- Signed installer package artifact: produced by the \`package-macos-x86\` job as \`${{ steps.artifacts.outputs.pkg_name }}\`"
               echo "- Package notarization: runs automatically because all signing and notary credentials were configured"
@@ -329,7 +324,6 @@ jobs:
             echo "- Source tarball artifact: \`${{ needs['build-macos-x86'].outputs.tgz }}\`"
             echo "- Signed installer package artifact: \`${{ needs['build-macos-x86'].outputs.pkg_name }}\`"
             echo "- Installer destination: \`${{ steps.pkg.outputs.pkg_install_path }}\`"
-            echo "- GitHub release publication: handled by the consolidated release workflow"
             if [ '${{ steps.pkg.outputs.pkg_notarized }}' = 'true' ]; then
               echo "- Package notarization: completed and stapled"
             else

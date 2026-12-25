@@ -1,5 +1,5 @@
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;; -*- Mode: Lisp -*- ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-;; set-type.lisp -- 
+;; set-type.lisp -- Sets the type of expressions - and resolutions for type names
 ;; Author          : Sam Owre
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
@@ -2335,6 +2335,11 @@ type of the lhs."
              (setf (types (argument expr)) ptypes)
              (type-ambiguity (argument expr)))
             (t (set-type* (argument expr) (car ptypes))
+               ;; Compute the type from the field of the final argument
+               ;; type, not from the candidate types of typecheck*
+               (setf (types expr)
+                     (list (field-application-type
+                            (id expr) (type (argument expr)) (argument expr))))
                (set-expr-type expr expected))))))
 
 
@@ -4525,7 +4530,10 @@ type of the lhs."
 		     (contract-expected expr atype)
 		     expected))
       (set-assignment-arg-types args-list values expression expr expected)
-      (setf (type expr) atype))))
+      (setf (type expr)
+	    (if (typep expression '(and lambda-expr (not lambda-expr-with-type)))
+		(lift-range-type atype)
+		atype)))))
 
 
 (defmethod set-type* ((expr update-expr) (expected tupletype))
@@ -4550,7 +4558,10 @@ type of the lhs."
 		     (contract-expected expr atype)
 		     expected))
       (set-assignment-arg-types args-list values expression expr expected)
-      (setf (type expr) atype))))
+      (setf (type expr)
+	    (if (typep expression '(and lambda-expr (not lambda-expr-with-type)))
+		(lift-range-type atype)
+		atype)))))
 
 (defmethod set-type* ((expr update-expr) (expected funtype))
   (with-slots (expression assignments) expr
@@ -4608,7 +4619,10 @@ type of the lhs."
 		     dtype
 		     expected))
       (set-assignment-arg-types args-list values (expression expr) expr atype)
-      (setf (type expr) atype))))
+      (setf (type expr)
+	    (if (typep (expression expr) '(and lambda-expr (not lambda-expr-with-type)))
+		(lift-range-type atype)
+		atype)))))
 
 (defmethod set-type* ((expr update-expr) (expected subtype))
   (assert (place expr))

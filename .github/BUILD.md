@@ -2,7 +2,7 @@
 
 This directory contains the GitHub Actions workflows used to build PVS bundles for Apple Silicon, Apple x86, Linux ARM, and Linux x86.
 
-The top-level release entry point is [.github/workflows/release-builds.yml](./workflows/release-builds.yml). It runs the four platform workflows as reusable builders, waits for them to finish, then performs GitHub Release publication and stale-asset cleanup in one final job. The per-platform workflows still support `workflow_dispatch` for standalone debugging, but they no longer publish directly to GitHub Releases on push.
+The top-level release entry point is [.github/workflows/release-builds.yml](./workflows/release-builds.yml). It publishes Linux x86_64, Linux ARM, and Apple Silicon binaries after all three builds succeed. The [Apple x86 workflow](./workflows/apple-x86-build.yml) remains available as a standalone build through `workflow_dispatch`.
 
 This document focuses on the current packaging, notarization, and release flow, using Apple Silicon as the concrete example. The Apple x86 and Linux workflows mirror the same structure.
 
@@ -80,18 +80,14 @@ date-stamped names. Development assets retain the PVS version and dev channel:
 - `pvs8.1-dev-YYYYMMDD-linux-x86_64.tgz`
 - `pvs8.1-dev-YYYYMMDD-linux-aarch64.tgz`
 - `pvs8.1-dev-YYYYMMDD-macos-arm64.tgz`
-- `pvs8.1-dev-YYYYMMDD-macos-x86_64.tgz`
 - `pvs8.1-dev-YYYYMMDD-macos-arm64.pkg`, when signing and notarization are enabled
-- `pvs8.1-dev-YYYYMMDD-macos-x86_64.pkg`, when signing and notarization are enabled
 
 Stable assets use the exact stable release tag as their prefix:
 
 - `pvs8.1.N-YYYYMMDD-linux-x86_64.tgz`
 - `pvs8.1.N-YYYYMMDD-linux-aarch64.tgz`
 - `pvs8.1.N-YYYYMMDD-macos-arm64.tgz`
-- `pvs8.1.N-YYYYMMDD-macos-x86_64.tgz`
 - `pvs8.1.N-YYYYMMDD-macos-arm64.pkg`, when signing and notarization are enabled
-- `pvs8.1.N-YYYYMMDD-macos-x86_64.pkg`, when signing and notarization are enabled
 
 The current release flow vendors any non-system dylib dependencies discovered
 in the packaged runtime directory so the shipped bundle does not reach back
